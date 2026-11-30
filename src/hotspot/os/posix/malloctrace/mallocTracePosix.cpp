@@ -1704,6 +1704,7 @@ bool MallocStatisticImpl::enable(outputStream* st, TraceSpec const& spec) {
 
     if (entries_mem == nullptr) {
       st->print_raw_cr("Could not allocate the alloc map!");
+      real_malloc_funcs->free(mem);
       cleanup();
 
       return false;
