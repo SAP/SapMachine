@@ -1988,7 +1988,7 @@ bool MallocStatisticImpl::dump(outputStream* msg_stream, outputStream* dump_stre
   bool used_rainy_day_fund = false;
 
   if (spec._on_error) {
-    if (_initialized) {
+    if (_initialized && _enabled) {
       // Make sure all other threads don't allocate memory anymore
       if (AtomicAccess::cmpxchg(&_rainy_day_fund_used, false, true) == true) {
         // Only can be done once.
