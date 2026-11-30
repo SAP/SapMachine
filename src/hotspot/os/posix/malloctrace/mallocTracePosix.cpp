@@ -1674,20 +1674,23 @@ bool MallocStatisticImpl::enable(outputStream* st, TraceSpec const& spec) {
       return false;
     }
 
+    StatEntry** entries_mem = (StatEntry**) real_malloc_funcs->calloc(STACK_MAP_INIT_SIZE, sizeof(StatEntry*));
+
+    if (entries_mem == nullptr) {
+      st->print_raw_cr("Could not allocate the stack map!");
+      real_malloc_funcs->free(mem);
+      cleanup();
+
+      return false;
+    }
+
     StackMapData& map = _stack_maps_data[i];
     Locker locker(&map._lock);
     map._alloc = new (mem) Allocator(entry_size, 256);
     map._mask = STACK_MAP_INIT_SIZE - 1;
     map._size = 0;
     map._limit = (int) ((map._mask + 1) * MAX_STACK_MAP_LOAD);
-    map._entries = (StatEntry**) real_malloc_funcs->calloc(map._mask + 1, sizeof(StatEntry*));
-
-    if (map._entries == nullptr) {
-      st->print_raw_cr("Could not allocate the stack map!");
-      cleanup();
-
-      return false;
-    }
+    map._entries = entries_mem;
   }
 
   for (int i = 0; i < NR_OF_ALLOC_MAPS; ++i) {
