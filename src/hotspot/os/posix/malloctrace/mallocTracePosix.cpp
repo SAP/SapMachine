@@ -1700,20 +1700,22 @@ bool MallocStatisticImpl::enable(outputStream* st, TraceSpec const& spec) {
       return false;
     }
 
+    AllocEntry** entries_mem = (AllocEntry**) real_malloc_funcs->calloc(ALLOC_MAP_INIT_SIZE, sizeof(AllocEntry*));
+
+    if (entries_mem == nullptr) {
+      st->print_raw_cr("Could not allocate the alloc map!");
+      cleanup();
+
+      return false;
+    }
+
     AllocMapData& map = _alloc_maps_data[i];
     Locker locker(&map._lock);
     map._alloc = new (mem) Allocator(sizeof(AllocEntry), 2048);
     map._mask = ALLOC_MAP_INIT_SIZE - 1;
     map._size = 0;
     map._limit = (int) ((map._mask  + 1) * MAX_ALLOC_MAP_LOAD);
-    map._entries = (AllocEntry**) real_malloc_funcs->calloc(map._mask  + 1, sizeof(AllocEntry*));
-
-    if (map._entries == nullptr) {
-      st->print_raw_cr("Could not allocate the alloc map!");
-      cleanup();
-
-      return false;
-    }
+    map._entries = entries_mem;
   }
 
   _enabled = true;
