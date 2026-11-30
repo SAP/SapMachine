@@ -2004,7 +2004,9 @@ bool MallocStatisticImpl::dump(outputStream* msg_stream, outputStream* dump_stre
   Locker locker(&_rainy_day_fund_lock, !used_rainy_day_fund);
 
   if (used_rainy_day_fund) {
-    setup_hooks(&_rainy_day_hooks, nullptr);
+    if (!setup_hooks(&_rainy_day_hooks, tty)) {
+      return false;
+    }
 
     // Free rainy day fund so we have some memory to use.
     real_malloc_funcs->free(_rainy_day_fund);
@@ -2314,7 +2316,7 @@ bool MallocStatisticImpl::dump(outputStream* msg_stream, outputStream* dump_stre
   set_malloc_suspended(false);
 
   if (used_rainy_day_fund) {
-    setup_hooks(&_malloc_stat_hooks, nullptr);
+    setup_hooks(&_malloc_stat_hooks, tty);
   }
 
   return true;
