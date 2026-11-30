@@ -1601,6 +1601,11 @@ bool MallocStatisticImpl::enable(outputStream* st, TraceSpec const& spec) {
     }
   }
 
+  // Just make sure we have access to the real_malloc_funcs for the code below.
+  if (!setup_hooks(nullptr, st)) {
+    return false;
+  }
+
   _track_free = spec._track_free;
   _detailed_stats = spec._detailed_stats;
 
@@ -1645,10 +1650,6 @@ bool MallocStatisticImpl::enable(outputStream* st, TraceSpec const& spec) {
   }
 
   _max_frames = spec._stack_depth;
-
-  if (!setup_hooks(&_malloc_stat_hooks, st)) {
-    return false;
-  }
 
   // Never set _funcs to nullptr, even if we fail. It's just safer that way.
   size_t entry_size = StatEntry::size(_max_frames);
@@ -1720,6 +1721,10 @@ bool MallocStatisticImpl::enable(outputStream* st, TraceSpec const& spec) {
     map._size = 0;
     map._limit = (int) ((map._mask  + 1) * MAX_ALLOC_MAP_LOAD);
     map._entries = entries_mem;
+  }
+
+  if (!setup_hooks(&_malloc_stat_hooks, st)) {
+    return false;
   }
 
   _enabled = true;
