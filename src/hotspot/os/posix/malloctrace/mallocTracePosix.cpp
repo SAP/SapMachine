@@ -756,7 +756,8 @@ private:
   static StatEntry* record_allocation_size(size_t to_add, int nr_of_frames, address* frames,
                                            int* enable_count = nullptr);
   static void record_allocation(void* ptr, uint64_t hash, int nr_of_frames, address* frames);
-  static StatEntry* record_free(void* ptr, uint64_t hash, size_t size);
+  static bool record_free(void* ptr, uint64_t hash, size_t size, int* nr_of_frames = nullptr,
+                          address* frames = nullptr);
 
   static uint64_t ptr_hash_impl(void* ptr);
   static uint64_t ptr_hash(void* ptr);
@@ -1009,17 +1010,19 @@ void* MallocStatisticImpl::realloc_hook(void* ptr, size_t size, void* caller_add
   // We have to speculate the realloc does not fail, since realloc itself frees
   // the ptr potentially and another thread might get it from malloc and tries
   // to add to the alloc hash map before we could remove it here.
-  StatEntry* freed_entry = nullptr;
+  bool recorded_free = false;
+  int nr_of_frames;
+  address frames[MAX_FRAMES + FRAMES_TO_SKIP];
 
   if (_track_free && (ptr != nullptr) && should_track(old_hash)) {
-    freed_entry = record_free(ptr, old_hash, old_size);
+    recorded_free = record_free(ptr, old_hash, old_size, &nr_of_frames, frames);
   }
 
   void* result = real_malloc_funcs->realloc(ptr, size);
 
-  if ((result == nullptr) && (freed_entry != nullptr) && (size > 0)) {
+  if ((result == nullptr) && recorded_free && (size > 0)) {
     // We failed, but we already removed the freed memory, so we have to re-add it.
-    record_allocation(ptr, old_hash, freed_entry->nr_of_frames(), freed_entry->frames());
+    record_allocation(ptr, old_hash, nr_of_frames, frames);
 
     return nullptr;
   }
@@ -1027,8 +1030,7 @@ void* MallocStatisticImpl::realloc_hook(void* ptr, size_t size, void* caller_add
   uint64_t hash = ptr_hash(result);
 
   if ((result != nullptr) && should_track(hash) && !malloc_suspended()) {
-    address frames[MAX_FRAMES + FRAMES_TO_SKIP];
-    int nr_of_frames = capture_stack(frames, (address) realloc_hook, (address) caller_address);
+    nr_of_frames = capture_stack(frames, (address) realloc_hook, (address) caller_address);
 
     if (_track_free) {
       record_allocation(result, hash, nr_of_frames, frames);
@@ -1399,7 +1401,8 @@ void MallocStatisticImpl::record_allocation(void* ptr, uint64_t hash, int nr_of_
   }
 }
 
-StatEntry* MallocStatisticImpl::record_free(void* ptr, uint64_t hash, size_t size) {
+bool MallocStatisticImpl::record_free(void* ptr, uint64_t hash, size_t size,
+                                      int* nr_of_frames, address* frames) {
   // hash could be 0 since ptr_hash checked for _track_free without
   // lock protection. Recalculate it again.
   if (hash == 0) {
@@ -1412,7 +1415,7 @@ StatEntry* MallocStatisticImpl::record_free(void* ptr, uint64_t hash, size_t siz
 
   // _track_free could have changed concurrently.
   if (!(_track_free && _enabled)) {
-    return nullptr;
+    return false;
   }
 
   assert(map._entries != nullptr, "Must be initialized");
@@ -1430,6 +1433,11 @@ StatEntry* MallocStatisticImpl::record_free(void* ptr, uint64_t hash, size_t siz
       map._size -= 1;
       *entry = next;
 
+      if (nr_of_frames != nullptr) {
+        *nr_of_frames = stat_entry->nr_of_frames();
+        memcpy(frames, stat_entry->frames(), *nr_of_frames * sizeof(address));
+      }
+
       // Should not be in the table anymore.
 #ifdef ASSERT
       AllocEntry* to_check = map._entries[slot];
@@ -1446,7 +1454,7 @@ StatEntry* MallocStatisticImpl::record_free(void* ptr, uint64_t hash, size_t siz
       Locker locker2(&_stack_maps_data[idx2]._lock);
       stat_entry->remove_allocation(size);
 
-      return stat_entry;
+      return true;
     }
 
     entry = (*entry)->next_ptr();
@@ -1459,7 +1467,7 @@ StatEntry* MallocStatisticImpl::record_free(void* ptr, uint64_t hash, size_t siz
     AtomicAccess::add(&_failed_frees, (uint64_t) 1);
   }
 
-  return nullptr;
+  return false;
 }
 
 void MallocStatisticImpl::cleanup() {
