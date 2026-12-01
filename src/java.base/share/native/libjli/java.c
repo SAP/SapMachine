@@ -966,6 +966,10 @@ jboolean ShouldPreloadLibMallocHooks(int argc, char **argv) {
                     return JNI_FALSE;
                 }
             }
+
+            // libpath should not contain a prefix of itself, so we can add 'len'.
+            assert(JLI_StrStr(pos + 1, libpath) == JLI_StrStr(pos + len, libpath));
+            pos += len;
         }
     }
 
