@@ -432,9 +432,11 @@ EXPORT void REPLACE_NAME(free)(void* ptr) {
 #if defined(NEEDS_MALLOC_FALLBACK)
   if (((char*) ptr >= fallback_buffer) && ((char*) ptr < fallback_buffer_end)) {
     // This memory was allocated by the fallback malloc.
-    if (((char*) ptr) + ((size_t*) ptr)[-1] - 16 == fallback_buffer_pos) {
-      // We can undo the last allocation.
-      fallback_buffer_pos -= ((size_t*) ptr)[-1];
+    if (still_needs_malloc_fallback) {
+      if (((char*) ptr) + ((size_t*) ptr)[-1] - 16 == fallback_buffer_pos) {
+        // We can undo the last allocation.
+        fallback_buffer_pos -= ((size_t*) ptr)[-1];
+      }
     }
 
     return;
