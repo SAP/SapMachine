@@ -161,7 +161,7 @@ static int posix_memalign_by_aligned_alloc(void** ptr, size_t align, size_t size
 
   void* result = impl.aligned_alloc(align, size);
 
-  if (ptr != NULL) {
+  if (result != NULL) {
     *ptr = result;
 
     return 0;
