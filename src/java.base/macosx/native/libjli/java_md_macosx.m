@@ -349,7 +349,7 @@ CreateExecutionEnvironment(int *pargc, char ***pargv,
             char const* old_env = getenv(env_name);
             char* env_entry;
 
-            if ((old_env == NULL) || (old_env[0] == '0')) {
+            if ((old_env == NULL) || (old_env[0] == '\0')) {
                 size_t size = JLI_StrLen(jdkroot) + JLI_StrLen(libpath) + JLI_StrLen(env_name) + 2;
                 env_entry = JLI_MemAlloc(size);
 
