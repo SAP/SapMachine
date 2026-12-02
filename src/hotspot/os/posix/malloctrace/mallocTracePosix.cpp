@@ -215,6 +215,8 @@ Allocator::~Allocator() {
   for (int i = 0; i < _nr_of_chunks; ++i) {
     real_malloc_funcs->free(_chunks[i]);
   }
+
+  real_malloc_funcs->free(_chunks);
 }
 
 void* Allocator::allocate() {
@@ -237,6 +239,8 @@ void* Allocator::allocate() {
   void** new_chunks = (void**) real_malloc_funcs->realloc(_chunks, sizeof(void**) * (_nr_of_chunks + 1));
 
   if (new_chunks == nullptr) {
+    real_malloc_funcs->free(new_chunk);
+
     return nullptr;
   }
 
