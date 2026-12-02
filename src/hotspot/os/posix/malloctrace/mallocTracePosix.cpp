@@ -845,6 +845,7 @@ ALWAYSINLINE int MallocStatisticImpl::capture_stack(address* frames, address rea
     sigset_t curr, old;
     sigemptyset(&curr);
     sigaddset(&curr, SIGSEGV);
+    sigaddset(&curr, SIGBUS);
     pthread_sigmask(SIG_UNBLOCK, &curr, &old);
     frame fr = os::current_frame();
 
