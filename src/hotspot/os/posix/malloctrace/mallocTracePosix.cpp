@@ -1322,6 +1322,11 @@ void MallocStatisticImpl::record_allocation(void* ptr, uint64_t hash, int nr_of_
   // lock protection. Recalculate it again.
   if (hash == 0) {
     hash = ptr_hash_impl(ptr);
+
+    // Check real hash again for inclusion.
+    if (!should_track(hash)) {
+      return;
+    }
   }
 
   int idx = (int) (hash & (NR_OF_ALLOC_MAPS - 1));
