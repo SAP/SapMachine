@@ -856,7 +856,7 @@ ALWAYSINLINE int MallocStatisticImpl::capture_stack(address* frames, address rea
         break;
       }
 
-      if (fr.fp() == nullptr || fr.cb() != nullptr || fr.sender_pc() == nullptr || os::is_first_C_frame(&fr)) {
+      if (fr.fp() == nullptr || fr.cb() != nullptr || os::is_first_C_frame(&fr)) {
         break;
       }
 
