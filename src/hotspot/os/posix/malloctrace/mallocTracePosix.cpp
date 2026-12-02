@@ -753,7 +753,7 @@ private:
   static void* pvalloc_hook_rd(size_t size, void* caller_address);
   static void wait_for_rainy_day_fund();
 
-  static StatEntry* record_allocation_size(size_t to_add, int nr_of_frames, address* frames,
+  static StatEntry* record_allocation_size(uint64_t ptr_hash, size_t to_add, int nr_of_frames, address* frames,
                                            int* enable_count = nullptr);
   static void record_allocation(void* ptr, uint64_t hash, int nr_of_frames, address* frames);
   static bool record_free(void* ptr, uint64_t hash, size_t size, int* nr_of_frames = nullptr,
@@ -979,7 +979,7 @@ void* MallocStatisticImpl::malloc_hook(size_t size, void* caller_address) {
     if (_track_free) {
       record_allocation(result, hash, nr_of_frames, frames);
     } else {
-      record_allocation_size(size, nr_of_frames, frames);
+      record_allocation_size(hash, size, nr_of_frames, frames);
     }
   }
 
@@ -997,7 +997,7 @@ void* MallocStatisticImpl::calloc_hook(size_t elems, size_t size, void* caller_a
     if (_track_free) {
       record_allocation(result, hash, nr_of_frames, frames);
     } else {
-      record_allocation_size(elems * size, nr_of_frames, frames);
+      record_allocation_size(hash, elems * size, nr_of_frames, frames);
     }
   }
 
@@ -1039,7 +1039,7 @@ void* MallocStatisticImpl::realloc_hook(void* ptr, size_t size, void* caller_add
       // Track the additional allocate bytes. This is somewhat wrong, since
       // we don't know the requested size of the original allocation and
       // old_size might be greater.
-      record_allocation_size(size - old_size, nr_of_frames, frames);
+      record_allocation_size(hash, size - old_size, nr_of_frames, frames);
     }
   }
 
@@ -1076,7 +1076,7 @@ int MallocStatisticImpl::posix_memalign_hook(void** ptr, size_t align, size_t si
     } else {
       // Here we track the really allocated size, since it might be very different
       // from the requested one.
-      record_allocation_size(real_malloc_funcs->malloc_size(*ptr), nr_of_frames, frames);
+      record_allocation_size(hash, real_malloc_funcs->malloc_size(*ptr), nr_of_frames, frames);
     }
   }
 
@@ -1096,7 +1096,7 @@ void* MallocStatisticImpl::memalign_hook(size_t align, size_t size, void* caller
     } else {
       // Here we track the really allocated size, since it might be very different
       // from the requested one.
-      record_allocation_size(real_malloc_funcs->malloc_size(result), nr_of_frames, frames);
+      record_allocation_size(hash, real_malloc_funcs->malloc_size(result), nr_of_frames, frames);
     }
   }
 
@@ -1116,7 +1116,7 @@ void* MallocStatisticImpl::aligned_alloc_hook(size_t align, size_t size, void* c
     } else {
       // Here we track the really allocated size, since it might be very different
       // from the requested one.
-      record_allocation_size(real_malloc_funcs->malloc_size(result), nr_of_frames, frames);
+      record_allocation_size(hash, real_malloc_funcs->malloc_size(result), nr_of_frames, frames);
     }
   }
 
@@ -1136,7 +1136,7 @@ void* MallocStatisticImpl::valloc_hook(size_t size, void* caller_address) {
     } else {
       // Here we track the really allocated size, since it might be very different
       // from the requested one.
-      record_allocation_size(real_malloc_funcs->malloc_size(result), nr_of_frames, frames);
+      record_allocation_size(hash, real_malloc_funcs->malloc_size(result), nr_of_frames, frames);
     }
   }
 
@@ -1156,7 +1156,7 @@ void* MallocStatisticImpl::pvalloc_hook(size_t size, void* caller_address) {
     } else {
       // Here we track the really allocated size, since it might be very different
       // from the requested one.
-      record_allocation_size(real_malloc_funcs->malloc_size(result), nr_of_frames, frames);
+      record_allocation_size(hash, real_malloc_funcs->malloc_size(result), nr_of_frames, frames);
     }
   }
 
@@ -1244,8 +1244,8 @@ static uint64_t hash_for_frames(int nr_of_frames, address* frames) {
   return result & (((uint64_t) UINT64_MAX) / (MAX_FRAMES + 1));
 }
 
-StatEntry*  MallocStatisticImpl::record_allocation_size(size_t to_add, int nr_of_frames, address* frames,
-                                                        int* enable_count) {
+StatEntry*  MallocStatisticImpl::record_allocation_size(uint64_t ptr_hash, size_t to_add, int nr_of_frames,
+                                                        address* frames, int* enable_count) {
   // Skip the top frame since it is always from the hooks.
   nr_of_frames = MAX2(nr_of_frames - FRAMES_TO_SKIP, 0);
   frames += FRAMES_TO_SKIP;
@@ -1262,6 +1262,11 @@ StatEntry*  MallocStatisticImpl::record_allocation_size(size_t to_add, int nr_of
   }
 
   if (!_enabled) {
+    return nullptr;
+  }
+
+  // Check if we got here because we called should_track() without lock protection.
+  if ((enable_count != nullptr) && ((ptr_hash & _to_track_mask) >= _to_track_limit)) {
     return nullptr;
   }
 
@@ -1307,26 +1312,21 @@ StatEntry*  MallocStatisticImpl::record_allocation_size(size_t to_add, int nr_of
 }
 
 void MallocStatisticImpl::record_allocation(void* ptr, uint64_t hash, int nr_of_frames, address* frames) {
+  // hash could be 0 since ptr_hash checked for _track_free without
+  // lock protection. Recalculate it again.
+  if (hash == 0) {
+    hash = ptr_hash_impl(ptr);
+  }
+
   // Use the size that the malloc implementation used, since we don't store
   // the size and have to account for it later in realloc/free.
   size_t size = real_malloc_funcs->malloc_size(ptr);
   int enable_count;
 
-  StatEntry* stat_entry = record_allocation_size(size, nr_of_frames, frames, &enable_count);
+  StatEntry* stat_entry = record_allocation_size(hash, size, nr_of_frames, frames, &enable_count);
 
   if (stat_entry == nullptr) {
     return;
-  }
-
-  // hash could be 0 since ptr_hash checked for _track_free without
-  // lock protection. Recalculate it again.
-  if (hash == 0) {
-    hash = ptr_hash_impl(ptr);
-
-    // Check real hash again for inclusion.
-    if (!should_track(hash)) {
-      return;
-    }
   }
 
   int idx = (int) (hash & (NR_OF_ALLOC_MAPS - 1));
