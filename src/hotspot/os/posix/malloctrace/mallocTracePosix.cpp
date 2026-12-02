@@ -1060,7 +1060,7 @@ void MallocStatisticImpl::free_hook(void* ptr, void* caller_address) {
 int MallocStatisticImpl::posix_memalign_hook(void** ptr, size_t align, size_t size, void* caller_address) {
   int result = real_malloc_funcs->posix_memalign(ptr, align, size);
 
-  if (result != 0) {
+  if ((result != 0) || (*ptr == nullptr)) {
     return result;
   }
 
