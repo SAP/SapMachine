@@ -1059,9 +1059,14 @@ void MallocStatisticImpl::free_hook(void* ptr, void* caller_address) {
 
 int MallocStatisticImpl::posix_memalign_hook(void** ptr, size_t align, size_t size, void* caller_address) {
   int result = real_malloc_funcs->posix_memalign(ptr, align, size);
+
+  if (result != 0) {
+    return result;
+  }
+
   uint64_t hash = ptr_hash(*ptr);
 
-  if ((result == 0) && should_track(hash) && !malloc_suspended()) {
+  if (should_track(hash) && !malloc_suspended()) {
     address frames[MAX_FRAMES + FRAMES_TO_SKIP];
     int nr_of_frames = capture_stack(frames, (address) posix_memalign_hook, (address) caller_address);
 
@@ -1074,7 +1079,7 @@ int MallocStatisticImpl::posix_memalign_hook(void** ptr, size_t align, size_t si
     }
   }
 
-  return result;
+  return 0;
 }
 
 void* MallocStatisticImpl::memalign_hook(size_t align, size_t size, void* caller_address) {
