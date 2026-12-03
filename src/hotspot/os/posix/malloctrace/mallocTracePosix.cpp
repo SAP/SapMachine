@@ -977,6 +977,7 @@ void* MallocStatisticImpl::malloc_hook(size_t size, void* caller_address) {
   uint64_t hash = ptr_hash(result);
 
   if ((result != nullptr) && should_track(hash) && !malloc_suspended()) {
+    ErrnoPreserver ep;
     address frames[MAX_FRAMES + FRAMES_TO_SKIP];
     int nr_of_frames = capture_stack(frames, (address) malloc_hook, (address) caller_address);
 
@@ -995,6 +996,7 @@ void* MallocStatisticImpl::calloc_hook(size_t elems, size_t size, void* caller_a
   uint64_t hash = ptr_hash(result);
 
   if ((result != nullptr) && should_track(hash) && !malloc_suspended()) {
+    ErrnoPreserver ep;
     address frames[MAX_FRAMES + FRAMES_TO_SKIP];
     int nr_of_frames = capture_stack(frames, (address) calloc_hook, (address) caller_address);
 
@@ -1020,6 +1022,7 @@ void* MallocStatisticImpl::realloc_hook(void* ptr, size_t size, void* caller_add
   address frames[MAX_FRAMES + FRAMES_TO_SKIP];
 
   if (_track_free && (ptr != nullptr) && should_track(old_hash)) {
+    ErrnoPreserver ep;
     recorded_free = record_free(ptr, old_hash, old_size, &nr_of_frames, frames);
   }
 
@@ -1027,6 +1030,7 @@ void* MallocStatisticImpl::realloc_hook(void* ptr, size_t size, void* caller_add
 
   if ((result == nullptr) && recorded_free && (size > 0)) {
     // We failed, but we already removed the freed memory, so we have to re-add it.
+    ErrnoPreserver ep;
     record_allocation(ptr, old_hash, nr_of_frames, frames);
 
     return nullptr;
@@ -1035,6 +1039,7 @@ void* MallocStatisticImpl::realloc_hook(void* ptr, size_t size, void* caller_add
   uint64_t hash = ptr_hash(result);
 
   if ((result != nullptr) && should_track(hash) && !malloc_suspended()) {
+    ErrnoPreserver ep;
     nr_of_frames = capture_stack(frames, (address) realloc_hook, (address) caller_address);
 
     if (_track_free) {
@@ -1055,6 +1060,7 @@ void MallocStatisticImpl::free_hook(void* ptr, void* caller_address) {
     uint64_t hash = ptr_hash(ptr);
 
     if (should_track(hash)) {
+      ErrnoPreserver ep;
       record_free(ptr, hash, real_malloc_funcs->malloc_size(ptr));
     }
   }
@@ -1072,6 +1078,7 @@ int MallocStatisticImpl::posix_memalign_hook(void** ptr, size_t align, size_t si
   uint64_t hash = ptr_hash(*ptr);
 
   if (should_track(hash) && !malloc_suspended()) {
+    ErrnoPreserver ep;
     address frames[MAX_FRAMES + FRAMES_TO_SKIP];
     int nr_of_frames = capture_stack(frames, (address) posix_memalign_hook, (address) caller_address);
 
@@ -1092,6 +1099,7 @@ void* MallocStatisticImpl::memalign_hook(size_t align, size_t size, void* caller
   uint64_t hash = ptr_hash(result);
 
   if ((result != nullptr) && should_track(hash) && !malloc_suspended()) {
+    ErrnoPreserver ep;
     address frames[MAX_FRAMES + FRAMES_TO_SKIP];
     int nr_of_frames = capture_stack(frames, (address) memalign_hook, (address) caller_address);
 
@@ -1112,6 +1120,7 @@ void* MallocStatisticImpl::aligned_alloc_hook(size_t align, size_t size, void* c
   uint64_t hash = ptr_hash(result);
 
   if ((result != nullptr) && should_track(hash) && !malloc_suspended()) {
+    ErrnoPreserver ep;
     address frames[MAX_FRAMES + FRAMES_TO_SKIP];
     int nr_of_frames = capture_stack(frames, (address) aligned_alloc_hook, (address) caller_address);
 
@@ -1132,6 +1141,7 @@ void* MallocStatisticImpl::valloc_hook(size_t size, void* caller_address) {
   uint64_t hash = ptr_hash(result);
 
   if ((result != nullptr) && should_track(hash) && !malloc_suspended()) {
+    ErrnoPreserver ep;
     address frames[MAX_FRAMES + FRAMES_TO_SKIP];
     int nr_of_frames = capture_stack(frames, (address) valloc_hook, (address) caller_address);
 
@@ -1152,6 +1162,7 @@ void* MallocStatisticImpl::pvalloc_hook(size_t size, void* caller_address) {
   uint64_t hash = ptr_hash(result);
 
   if ((result != nullptr) && should_track(hash) && !malloc_suspended()) {
+    ErrnoPreserver ep;
     address frames[MAX_FRAMES + FRAMES_TO_SKIP];
     int nr_of_frames = capture_stack(frames, (address) pvalloc_hook, (address) caller_address);
 
