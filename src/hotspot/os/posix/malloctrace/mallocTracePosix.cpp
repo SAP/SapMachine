@@ -2552,7 +2552,7 @@ bool MallocStatistic::dump(outputStream* st, DumpSpec const& spec) {
       ::close(fd);
     }
 
-    return fd;
+    return result;
   }
 
   return mallocStatImpl::MallocStatisticImpl::dump(st, st, spec);
