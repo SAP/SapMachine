@@ -839,7 +839,7 @@ ALWAYSINLINE int MallocStatisticImpl::capture_stack(address* frames, address rea
   uint64_t ticks = _detailed_stats ? Ticks::now().nanoseconds() : 0;
   int nr_of_frames = 0;
 
-  if (_max_frames <= 2) {
+  if (_max_frames <= 2 + FRAMES_TO_SKIP) {
     // Skip, since we will fill it in later anyway.
   } else if (_use_backtrace) {
     nr_of_frames = _backtrace((void**) frames, _max_frames + FRAMES_TO_SKIP);
@@ -872,10 +872,10 @@ ALWAYSINLINE int MallocStatisticImpl::capture_stack(address* frames, address rea
   }
 
   // We know at least the function and the caller.
-  if (nr_of_frames < 2) {
-    frames[0] = real_func;
-    frames[1] = caller;
-    nr_of_frames = MIN2(2, _max_frames);
+  if (nr_of_frames <= 2 + FRAMES_TO_SKIP) {
+    frames[FRAMES_TO_SKIP] = real_func;
+    frames[FRAMES_TO_SKIP + 1] = caller;
+    nr_of_frames = MIN2(2, _max_frames) + FRAMES_TO_SKIP;
   }
 
   if (_detailed_stats) {
@@ -1460,9 +1460,10 @@ bool MallocStatisticImpl::record_free(void* ptr, uint64_t hash, size_t size,
       *entry = next;
 
       if (nr_of_frames != nullptr) {
-        *nr_of_frames = stat_entry->nr_of_frames();
-        assert(*nr_of_frames <= MAX_FRAMES, "Number of frames too large");
-        memcpy(frames + FRAMES_TO_SKIP, stat_entry->frames(), *nr_of_frames * sizeof(address));
+        int n = stat_entry->nr_of_frames();
+        assert(n <= MAX_FRAMES, "Number of frames too large");
+        memcpy(frames + FRAMES_TO_SKIP, stat_entry->frames(), n * sizeof(address));
+        *nr_of_frames = n + FRAMES_TO_SKIP;
       }
 
       // Should not be in the table anymore.
