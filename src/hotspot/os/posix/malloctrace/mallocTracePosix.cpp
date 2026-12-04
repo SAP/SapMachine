@@ -1654,7 +1654,8 @@ bool MallocStatisticImpl::enable(outputStream* st, TraceSpec const& spec) {
     _to_track_limit = pow / only_nth;
     _to_track_mask = pow - 1;
 
-    st->print_cr("Tracking about every %d allocations (%d / %d).", only_nth, (int) _to_track_mask, (int) _to_track_limit);
+    st->print_cr("Tracking about every %d allocations (" UINT64_FORMAT " / " UINT64_FORMAT ").",
+                 only_nth, _to_track_mask, _to_track_limit);
   } else {
     _to_track_mask = 0;
     _to_track_limit = 1;
@@ -2056,7 +2057,7 @@ bool MallocStatisticImpl::dump(outputStream* msg_stream, outputStream* dump_stre
   // an allocation with a pointer which is already in the alloc maps.
   set_malloc_suspended(spec._hide_dump_allocs);
 
-  if (_backtrace != nullptr) {
+  if (_use_backtrace) {
     dump_stream->print_cr("Stacks were collected via %s.", _backtrace_name);
   } else {
     dump_stream->print_cr("Stacks were collected via the fallback mechanism.");
@@ -2330,7 +2331,7 @@ bool MallocStatisticImpl::dump(outputStream* msg_stream, outputStream* dump_stre
       msg_stream->cr();
       msg_stream->print_raw_cr("Statistic for filter cache:");
       msg_stream->print("Allocated memory: ");
-      print_mem(dump_stream, filter_cache.allocated(), 0);
+      print_mem(msg_stream, filter_cache.allocated(), 0);
       msg_stream->cr();
       msg_stream->print_cr("Load factor     : %.3f",  filter_cache.load());
     }
