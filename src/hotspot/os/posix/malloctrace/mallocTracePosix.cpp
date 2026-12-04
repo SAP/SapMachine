@@ -839,7 +839,7 @@ ALWAYSINLINE int MallocStatisticImpl::capture_stack(address* frames, address rea
   uint64_t ticks = _detailed_stats ? Ticks::now().nanoseconds() : 0;
   int nr_of_frames = 0;
 
-  if (_max_frames <= 2 + FRAMES_TO_SKIP) {
+  if (_max_frames <= 2) {
     // Skip, since we will fill it in later anyway.
   } else if (_use_backtrace) {
     nr_of_frames = _backtrace((void**) frames, _max_frames + FRAMES_TO_SKIP);
