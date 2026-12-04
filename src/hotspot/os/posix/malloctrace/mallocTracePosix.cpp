@@ -1461,7 +1461,8 @@ bool MallocStatisticImpl::record_free(void* ptr, uint64_t hash, size_t size,
 
       if (nr_of_frames != nullptr) {
         *nr_of_frames = stat_entry->nr_of_frames();
-        memcpy(frames, stat_entry->frames(), *nr_of_frames * sizeof(address));
+        assert(*nr_of_frames <= MAX_FRAMES, "Number of frames too large");
+        memcpy(frames + FRAMES_TO_SKIP, stat_entry->frames(), *nr_of_frames * sizeof(address));
       }
 
       // Should not be in the table anymore.
