@@ -196,7 +196,6 @@ class os::Linux {
 
   static void large_page_init();
 
-  static bool thp_requested();
   static bool should_madvise_anonymous_thps();
   static bool should_madvise_shmem_thps();
 
