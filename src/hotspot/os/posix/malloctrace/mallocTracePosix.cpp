@@ -77,7 +77,7 @@ static bool is_non_empty_string(char const* str) {
   return (str != nullptr) && (str[0] != '\0');
 }
 
-static uint64_t parse_timespan_part(char const* start, char const* end, char const** error) {
+static uint64_t parse_timespan_part(char const* start, char const* end, char const** error, uint64_t max) {
   char buf[32];
 
   // Strip trailing spaces.
@@ -103,10 +103,14 @@ static uint64_t parse_timespan_part(char const* start, char const* end, char con
   char* found_end;
   int64_t result = (int64_t) strtoll(buf, &found_end, 10);
 
-  if ((found_end != end) && (*found_end != '\0')) {
-    *error = "Could not parse integer";
+  if (errno == ERANGE) {
+    *error = "Integer 64 bit overflow";
   } else if (result < 0) {
     *error = "negative time";
+  } else if (result > (int64_t) max) {
+    *error = "Time too large";
+  } else if (*found_end != '\0') {
+    *error = "Could not parse integer";
   }
 
   return (uint64_t) result;
@@ -118,6 +122,9 @@ static uint64_t parse_timespan(char const* spec, char const** error = nullptr) {
   char const* pos = start;
   char const* backup_error;
   uint64_t limit_in_days = 365;
+  uint64_t limit_in_hours = limit_in_days * 24;
+  uint64_t limit_in_minutes = limit_in_hours * 60;
+  uint64_t limit_in_seconds = limit_in_minutes * 60;
 
   if (error == nullptr) {
     error = &backup_error;
@@ -134,22 +141,22 @@ static uint64_t parse_timespan(char const* spec, char const** error = nullptr) {
         break;
 
       case 's':
-        result += parse_timespan_part(start, pos, error);
+        result += parse_timespan_part(start, pos, error, limit_in_seconds);
         start = pos + 1;
         break;
 
       case 'm':
-        result += 60 * parse_timespan_part(start, pos, error);
+        result += 60 * parse_timespan_part(start, pos, error, limit_in_minutes);
         start = pos + 1;
         break;
 
       case 'h':
-        result += 60 * 60 * parse_timespan_part(start, pos, error);
+        result += 60 * 60 * parse_timespan_part(start, pos, error, limit_in_hours);
         start = pos + 1;
         break;
 
       case 'd':
-        result += 24 * 60 * 60 * parse_timespan_part(start, pos, error);
+        result += 24 * 60 * 60 * parse_timespan_part(start, pos, error, limit_in_days);
         start = pos + 1;
         break;
 
@@ -167,7 +174,7 @@ static uint64_t parse_timespan(char const* spec, char const** error = nullptr) {
     *error = "time without unit";
   }
 
-  if (result / (24 * 60 * 60) > limit_in_days) {
+  if (result > limit_in_seconds) {
     *error = "time too large";
   }
 
