@@ -578,6 +578,7 @@ const int ObjectAlignmentInBytes = 8;
   product(uintx, MallocTraceStackDepth, 12,                                 \
           "The maximum depth of stack traces for the malloc trace if "      \
           "enabled at startup.")                                            \
+          range(1, 31)                                                      \
                                                                             \
   product(uintx, MallocTraceOnlyNth, 1,                                     \
           "if > 1 we only track about every n'th allocation for the "       \
@@ -642,6 +643,7 @@ const int ObjectAlignmentInBytes = 8;
           "If > 0 we dump the given percentage of allocated bytes "         \
           "(or allocated objects if sorted by count). In that case the "    \
           "-XX:MallocTraceDumpMaxEntries option is ignored.")               \
+          range(0, 100)                                                     \
                                                                             \
   product(bool, MallocTraceDumpHideDumpAllocs, true,                        \
           "If enabled we don't track the allocation done for the dump.")    \

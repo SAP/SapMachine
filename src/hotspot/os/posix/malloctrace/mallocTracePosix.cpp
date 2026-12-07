@@ -2587,10 +2587,10 @@ void MallocStatistic::shutdown() {
 
 MallocTraceEnableDCmd::MallocTraceEnableDCmd(outputStream* output, bool heap) :
   DCmdWithParser(output, heap),
-  _stack_depth("-stack-depth", "The maximum stack depth to track", "INT", false, "12"),
+  _stack_depth("-stack-depth", "The maximum stack depth to track (1 - 31)", "INT", false, "12"),
   _use_backtrace("-use-backtrace", "If true we try to use the backtrace() method to sample " \
                  "the stack traces.", "BOOLEAN", false, "false"),
-  _only_nth("-only-nth", "If > 1 we only track about every n'th allocation. Note that we round " \
+  _only_nth("-only-nth", "If > 1 we only track about every n'th allocation (0 - 1000). Note that we round " \
             "the given number to the closest power of 2.", "INT", false, "1"),
   _force("-force", "If the trace is already enabled, we disable it first.", "BOOLEAN", false, "false"),
   _track_free("-track-free", "If true we also track frees, so we know the live memory consumption " \
@@ -2609,6 +2609,16 @@ MallocTraceEnableDCmd::MallocTraceEnableDCmd(outputStream* output, bool heap) :
 void MallocTraceEnableDCmd::execute(DCmdSource source, TRAPS) {
   // Need to switch to native or the long operations block GCs.
   ThreadToNativeFromVM ttn(THREAD);
+
+  if ((_stack_depth.value() < 1) || (_stack_depth.value() > 31)) {
+    output()->print_cr("-stack-depth must be between 1 and 31, but is " JLONG_FORMAT, _stack_depth.value());
+    return;
+  }
+
+  if ((_only_nth.value() < 0) || (_only_nth.value() > 1000)) {
+    output()->print_cr("-only-nth must be between 0 and 1000, but is " JLONG_FORMAT, _only_nth.value());
+    return;
+  }
 
   TraceSpec spec;
   spec._stack_depth = (int) _stack_depth.value();
@@ -2664,6 +2674,11 @@ MallocTraceDumpDCmd::MallocTraceDumpDCmd(outputStream* output, bool heap) :
 void MallocTraceDumpDCmd::execute(DCmdSource source, TRAPS) {
   // Need to switch to native or the long operations block GCs.
   ThreadToNativeFromVM ttn(THREAD);
+
+  if ((_dump_percentage.value() < 0) || (_dump_percentage.value() > 100)) {
+    output()->print_cr("-percentage must be between 0 and 100, but is " JLONG_FORMAT, _dump_percentage.value());
+    return;
+  }
 
   DumpSpec spec;
   spec._dump_file = _dump_file.value();
