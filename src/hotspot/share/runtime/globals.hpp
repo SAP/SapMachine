@@ -605,9 +605,10 @@ const int ObjectAlignmentInBytes = 8;
           "If enabled and the malloc trace is enabled too we do an "        \
           "emergency dump on native out-of-memory errors.")                 \
                                                                             \
-  product(uintx, MallocTraceRainyDayFund, 1* M,                             \
+  product(uintx, MallocTraceRainyDayFund, 1 * M,                            \
           "The size of the rainy day fund to use when doing an emergency "  \
           "dump.")                                                          \
+          range(1 * M, 500 * M)                                           \
                                                                             \
   product(ccstr, MallocTraceDumpFilter, "",                                 \
           "If set, we only print stacks which contains functions which "    \
