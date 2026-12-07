@@ -101,6 +101,7 @@ static uint64_t parse_timespan_part(char const* start, char const* end, char con
   buf[size] = '\0';
 
   char* found_end;
+  errno = 0;
   int64_t result = (int64_t) strtoll(buf, &found_end, 10);
 
   if (errno == ERANGE) {
@@ -113,7 +114,7 @@ static uint64_t parse_timespan_part(char const* start, char const* end, char con
     *error = "Could not parse integer";
   }
 
-  return (uint64_t) result;
+  return *error != nullptr ? 0 : (uint64_t) result;
 }
 
 static uint64_t parse_timespan(char const* spec, char const** error = nullptr) {
