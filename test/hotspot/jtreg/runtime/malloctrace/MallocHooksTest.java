@@ -233,7 +233,7 @@ public class MallocHooksTest {
         pb = checkEnvProcWithHooks(LIB_FAKE_MALLOC_HOOKS);
         pb.environment().put(LD_PRELOAD, LIB_MALLOC_HOOKS + ":" + LIB_FAKE_MALLOC_HOOKS);
         new OutputAnalyzer(pb.start()).shouldHaveExitValue(0);
-        // Check with a prefix. Should fail, but nmot hang.
+        // Check with a prefix. Should fail, but not hang.
         pb = checkEnvProcWithHooks(LIB_FAKE_MALLOC_HOOKS);
         pb.environment().put(LD_PRELOAD, LIB_MALLOC_HOOKS + "dead:" + LIB_FAKE_MALLOC_HOOKS);
         new OutputAnalyzer(pb.start());
