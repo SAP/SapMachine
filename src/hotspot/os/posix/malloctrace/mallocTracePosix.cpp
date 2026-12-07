@@ -2587,7 +2587,7 @@ void MallocStatistic::shutdown() {
 
 MallocTraceEnableDCmd::MallocTraceEnableDCmd(outputStream* output, bool heap) :
   DCmdWithParser(output, heap),
-  _stack_depth("-stack-depth", "The maximum stack depth to track (1 - 31)", "INT", false, "12"),
+  _stack_depth("-stack-depth", "The maximum stack depth to track (2 - 31)", "INT", false, "12"),
   _use_backtrace("-use-backtrace", "If true we try to use the backtrace() method to sample " \
                  "the stack traces.", "BOOLEAN", false, "false"),
   _only_nth("-only-nth", "If > 1 we only track about every n'th allocation (0 - 1000). Note that we round " \
@@ -2610,8 +2610,8 @@ void MallocTraceEnableDCmd::execute(DCmdSource source, TRAPS) {
   // Need to switch to native or the long operations block GCs.
   ThreadToNativeFromVM ttn(THREAD);
 
-  if ((_stack_depth.value() < 1) || (_stack_depth.value() > 31)) {
-    output()->print_cr("-stack-depth must be between 1 and 31, but is " JLONG_FORMAT, _stack_depth.value());
+  if ((_stack_depth.value() < 2) || (_stack_depth.value() > 31)) {
+    output()->print_cr("-stack-depth must be between 2 and 31, but is " JLONG_FORMAT, _stack_depth.value());
     return;
   }
 

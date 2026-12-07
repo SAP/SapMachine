@@ -578,7 +578,7 @@ const int ObjectAlignmentInBytes = 8;
   product(uintx, MallocTraceStackDepth, 12,                                 \
           "The maximum depth of stack traces for the malloc trace if "      \
           "enabled at startup.")                                            \
-          range(1, 31)                                                      \
+          range(2, 31)                                                      \
                                                                             \
   product(uintx, MallocTraceOnlyNth, 1,                                     \
           "if > 1 we only track about every n'th allocation for the "       \
