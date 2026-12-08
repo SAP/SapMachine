@@ -1998,6 +1998,11 @@ static int sort_by_size(const void* p1, const void* p2) {
     return -1;
   }
 
+  // One would assume to this never happens, but in fact it can.
+  if (e1->_entry == e2->_entry) {
+    return 0;
+  }
+
   return 1;
 }
 
@@ -2016,6 +2021,11 @@ static int sort_by_count(const void* p1, const void* p2) {
   // For consistent sorting.
   if (e1->_entry < e2->_entry) {
     return -1;
+  }
+
+  // One would assume to this never happens, but in fact it can.
+  if (e1->_entry == e2->_entry) {
+    return 0;
   }
 
   return 1;
