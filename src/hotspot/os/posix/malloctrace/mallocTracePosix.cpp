@@ -1294,7 +1294,7 @@ StatEntry*  MallocStatisticImpl::record_allocation_size(uint64_t ptr_hash, size_
   }
 
   int slot = StatEntry::scaled_hash(hash) & map._mask;
-  assert((slot >= 0) || (slot <= map._mask), "Invalid slot");
+  assert((slot >= 0) && (slot <= map._mask), "Invalid slot");
   StatEntry* to_check = map._entries[slot];
 
   // Check if we already know this stack.
