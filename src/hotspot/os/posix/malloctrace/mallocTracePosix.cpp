@@ -585,6 +585,19 @@ static void print_needed_preload_env(outputStream* st) {
   st->print_cr("Its current value is %s", getenv(LD_PRELOAD));
 }
 
+// The different platforms split the preload env by different chars.
+#if defined(__APPLE__)
+#define is_preload_separator(x) ((x) == ':')
+#elif defined(LINUX)
+#if defined(__GLIBC__)
+#define is_preload_separator(x) (((x) == ':') || ((x) == ' '))
+#else
+#define is_preload_separator(x) (((x) == ':') || is_space((x)))
+#endif
+#else
+#error "Unexpected OS"
+#endif
+
 static void remove_malloc_hooks_from_env() {
   char const* env = ::getenv(LD_PRELOAD);
 
@@ -603,18 +616,18 @@ static void remove_malloc_hooks_from_env() {
   char const* pos = base;
 
   while ((pos = strstr(pos, LIB_MALLOC_HOOKS)) != nullptr) {
-    if (pos[len] != ':') {
+    if (!is_preload_separator(pos[len])) {
       pos += 1;
 
       continue;
     }
 
-    if (pos[-1] == ':') {
+    if (is_preload_separator(pos[-1])) {
       new_env.print("%.*s%s", (int) (pos - base) - 1, base, pos + len);
     } else if (pos[-1] == '/') {
       char const* c = pos - 1;
 
-      while (c[0] != ':') {
+      while (!is_preload_separator(c[0])) {
         --c;
       }
 
@@ -631,8 +644,10 @@ static void remove_malloc_hooks_from_env() {
       stringStream ss;
       ss.print("%.*s", MAX(0, (int) (new_env.size() - 2)), new_env.base() + 1);
       ::setenv(LD_PRELOAD, ss.base(), 1);
+      // There could be another instance, so keep on filtering.
+      remove_malloc_hooks_from_env();
     }
-
+    
     return;
   }
 }

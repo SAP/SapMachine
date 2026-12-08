@@ -945,9 +945,16 @@ jboolean ShouldPreloadLibMallocHooks(int argc, char **argv) {
 #if defined(__APPLE__)
     char const* env_name = "DYLD_INSERT_LIBRARIES";
     char const* libpath = "libmallochooks.dylib";
+#define is_preload_separator(x) ((x) == ':')
 #else
     char const* env_name = "LD_PRELOAD";
     char const* libpath = "libmallochooks.so";
+#if defined(__GLIBC__)
+    // LD_PRELOAD also treats ' ' as a separator, and on musl even more space like characters.
+#define is_preload_separator(x) (((x) == ':') || ((x) == ' '))
+#else
+#define is_preload_separator(x) (((x) == ':') || is_space((x)))
+#endif
 #endif
 
     char const* old_env = getenv(env_name);
@@ -960,8 +967,8 @@ jboolean ShouldPreloadLibMallocHooks(int argc, char **argv) {
         char const* pos = old_env;
 
         while ((pos = JLI_StrStr(pos, libpath)) != NULL) {
-            if ((pos[len] == ':') || (pos[len] == '\0')) {
-                if ((pos == old_env) || (pos[-1] == '/') || (pos[-1] == ':')) {
+            if (is_preload_separator(pos[len]) || (pos[len] == '\0')) {
+                if ((pos == old_env) || (pos[-1] == '/') || is_preload_separator(pos[-1])) {
                     // Already preloaded, so we don't have to.
                     return JNI_FALSE;
                 }
@@ -980,7 +987,12 @@ jboolean ShouldPreloadLibMallocHooks(int argc, char **argv) {
             (JLI_StrCmp("-J-XX:+UseMallocHooks", arg) == 0)) {
             uses_malloc_trace = JNI_TRUE;
             continue;
+        } else if ((JLI_StrCmp("-XX:-UseMallocHooks", arg) == 0) ||
+            (JLI_StrCmp("-J-XX:-UseMallocHooks", arg) == 0)) {
+            uses_malloc_trace = JNI_FALSE;
+            continue;
         }
+
 
         if (!IsJavaArgs()) {
             if (IsWhiteSpaceOption(arg)) {
