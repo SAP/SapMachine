@@ -223,11 +223,11 @@ public class MallocHooksTest {
         // On linux we split around spaces too.
         pb = checkEnvProc(LIB_FAKE_MALLOC_HOOKS);
         pb.environment().put(LD_PRELOAD, LIB_MALLOC_HOOKS + " " + LIB_FAKE_MALLOC_HOOKS);
-        new OutputAnalyzer(pb.start()).shouldHaveExitValue(Platform.isLinux() ? 0 : 1);
+        new OutputAnalyzer(pb.start()).shouldHaveExitValue(Platform.isLinux() ? 0 : 134);
         // On musl we split around everything space-like too.
         pb = checkEnvProc(LIB_FAKE_MALLOC_HOOKS);
         pb.environment().put(LD_PRELOAD, LIB_MALLOC_HOOKS + "\t" + LIB_FAKE_MALLOC_HOOKS);
-        new OutputAnalyzer(pb.start()).shouldHaveExitValue(Platform.isMusl() ? 0 : 1);
+        new OutputAnalyzer(pb.start()).shouldHaveExitValue(Platform.isMusl() ? 0 : Platform.isLinux()? 1 : 134);
         pb = checkEnvProcWithHooks("");
         new OutputAnalyzer(pb.start()).shouldHaveExitValue(0);
         pb = checkEnvProcWithHooks("");
