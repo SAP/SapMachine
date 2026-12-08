@@ -592,7 +592,7 @@ static void print_needed_preload_env(outputStream* st) {
 #if defined(__GLIBC__)
 #define is_preload_separator(x) (((x) == ':') || ((x) == ' '))
 #else
-#define is_preload_separator(x) (((x) == ':') || is_space((unsigned char) (x)))
+#define is_preload_separator(x) (((x) == ':') || isspace((unsigned char) (x)))
 #endif
 #else
 #error "Unexpected OS"

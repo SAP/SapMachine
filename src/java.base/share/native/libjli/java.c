@@ -956,7 +956,7 @@ jboolean ShouldPreloadLibMallocHooks(int argc, char **argv) {
     // LD_PRELOAD also treats ' ' as a separator, and on musl even more space like characters.
 #define is_preload_separator(x) (((x) == ':') || ((x) == ' '))
 #else
-#define is_preload_separator(x) (((x) == ':') || is_space((unsigned char) (x)))
+#define is_preload_separator(x) (((x) == ':') || isspace((unsigned char) (x)))
 #endif
 #endif
 
