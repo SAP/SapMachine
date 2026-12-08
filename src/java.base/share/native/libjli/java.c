@@ -52,6 +52,9 @@
 #include "jni.h"
 #include "stdbool.h"
 
+// SapMachine 2026-12-08
+#include <ctype.h>
+
 /*
  * A NOTE TO DEVELOPERS: For performance reasons it is important that
  * the program image remain relatively small until after

@@ -647,7 +647,7 @@ static void remove_malloc_hooks_from_env() {
       // There could be another instance, so keep on filtering.
       remove_malloc_hooks_from_env();
     }
-    
+
     return;
   }
 }
