@@ -469,8 +469,10 @@ EXPORT int REPLACE_NAME(posix_memalign)(void** ptr, size_t align, size_t size) {
     result = impl.posix_memalign(ptr, align, size);
   }
 
-  LOG_ALLOCATION_RESULT(*ptr);
   LOG_RESULT(result);
+  if (result == 0) {
+    LOG_ALLOCATION_RESULT(*ptr);
+  }
   LOG_HOOK;
 
   return result;
@@ -590,11 +592,10 @@ static void print(char const* str) {
 
 static void print_ptr(void* ptr) {
   char buf[18];
-  int shift = 64;
+  int shift = (int) (sizeof(void*) * 8);
   buf[0] = '0';
   buf[1] = 'x';
   char* p = buf + 2;
-  print("0x");
 
   do {
     shift -= 4;
