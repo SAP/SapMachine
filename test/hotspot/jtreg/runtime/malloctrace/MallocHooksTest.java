@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024 SAP SE. All rights reserved.
+ * Copyright (c) 2024, 2026 SAP SE. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -218,11 +218,18 @@ public class MallocHooksTest {
         pb.environment().put(LD_PRELOAD, LIB_MALLOC_HOOKS);
         new OutputAnalyzer(pb.start()).shouldHaveExitValue(0);
         pb = checkEnvProc(LIB_FAKE_MALLOC_HOOKS);
-        pb.environment().put(LD_PRELOAD, LIB_MALLOC_HOOKS + ":" + LIB_FAKE_MALLOC_HOOKS);
+        pb.environment().put(LD_PRELOAD, LIB_MALLOC_HOOKS + ":" + LIB_FAKE_MALLOC_HOOKS + ":" + LIB_MALLOC_HOOKS);
         new OutputAnalyzer(pb.start()).shouldHaveExitValue(0);
-        if (!Platform.isMusl()) {
+        // On linux we split around spaces too.
+        if (Platform.isLinux()) {
+           pb = checkEnvProc(LIB_FAKE_MALLOC_HOOKS);
+           pb.environment().put(LD_PRELOAD, LIB_MALLOC_HOOKS + " " + LIB_FAKE_MALLOC_HOOKS);
+           new OutputAnalyzer(pb.start()).shouldHaveExitValue(0);
+        }
+        // On musl we split around everything space-like too.
+        if (Platform.isMusl()) {
             pb = checkEnvProc(LIB_FAKE_MALLOC_HOOKS);
-            pb.environment().put(LD_PRELOAD, LIB_FAKE_MALLOC_HOOKS + ":" + LIB_MALLOC_HOOKS);
+            pb.environment().put(LD_PRELOAD, LIB_MALLOC_HOOKS + "\t" + LIB_FAKE_MALLOC_HOOKS);
             new OutputAnalyzer(pb.start()).shouldHaveExitValue(0);
         }
         pb = checkEnvProcWithHooks("");
@@ -233,6 +240,10 @@ public class MallocHooksTest {
         pb = checkEnvProcWithHooks(LIB_FAKE_MALLOC_HOOKS);
         pb.environment().put(LD_PRELOAD, LIB_MALLOC_HOOKS + ":" + LIB_FAKE_MALLOC_HOOKS);
         new OutputAnalyzer(pb.start()).shouldHaveExitValue(0);
+        // Check with a prefix. Should fail, but not hang.
+        pb = checkEnvProcWithHooks(LIB_FAKE_MALLOC_HOOKS);
+        pb.environment().put(LD_PRELOAD, LIB_MALLOC_HOOKS + "dead:" + LIB_FAKE_MALLOC_HOOKS);
+        new OutputAnalyzer(pb.start());
         if (!Platform.isMusl()) {
             pb = checkEnvProcWithHooks(LIB_FAKE_MALLOC_HOOKS);
             pb.environment().put(LD_PRELOAD, LIB_FAKE_MALLOC_HOOKS + ":" + LIB_MALLOC_HOOKS);
@@ -305,11 +316,12 @@ public class MallocHooksTest {
 
       for (int i = 0; i < nrOfEnables; ++i) {
           String[] args;
+          String stack_depth = "-stack-depth=" + (int) (Math.random() * 28 + 2);
 
-          if ((i & 1) == 0) {
-              args = new String[] {"-force"};
+          if (Math.random() < 0.5) {
+              args = new String[] {"-force", stack_depth};
           } else {
-              args = new String[] {"-force", "-track-free"};
+              args = new String[] {"-force", "-track-free", stack_depth};
           }
 
           server.invoke(name, "malloctraceEnable", new Object[] {args}, signature);

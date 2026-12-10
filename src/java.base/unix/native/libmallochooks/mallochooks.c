@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024 SAP SE. All rights reserved.
+ * Copyright (c) 2024, 2026 SAP SE. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -84,7 +84,7 @@ static real_malloc_funcs_t impl = {
   free,
   posix_memalign,
   NULL,
-  NULL,
+  aligned_alloc,
   valloc,
   NULL,
   (malloc_size_func_t*) malloc_size
@@ -161,7 +161,7 @@ static int posix_memalign_by_aligned_alloc(void** ptr, size_t align, size_t size
 
   void* result = impl.aligned_alloc(align, size);
 
-  if (ptr != NULL) {
+  if (result != NULL) {
     *ptr = result;
 
     return 0;
@@ -432,9 +432,11 @@ EXPORT void REPLACE_NAME(free)(void* ptr) {
 #if defined(NEEDS_MALLOC_FALLBACK)
   if (((char*) ptr >= fallback_buffer) && ((char*) ptr < fallback_buffer_end)) {
     // This memory was allocated by the fallback malloc.
-    if (((char*) ptr) + ((size_t*) ptr)[-1] - 16 == fallback_buffer_pos) {
-      // We can undo the last allocation.
-      fallback_buffer_pos -= ((size_t*) ptr)[-1];
+    if (still_needs_malloc_fallback) {
+      if (((char*) ptr) + ((size_t*) ptr)[-1] - 16 == fallback_buffer_pos) {
+        // We can undo the last allocation.
+        fallback_buffer_pos -= ((size_t*) ptr)[-1];
+      }
     }
 
     return;
@@ -467,8 +469,10 @@ EXPORT int REPLACE_NAME(posix_memalign)(void** ptr, size_t align, size_t size) {
     result = impl.posix_memalign(ptr, align, size);
   }
 
-  LOG_ALLOCATION_RESULT(*ptr);
   LOG_RESULT(result);
+  if (result == 0) {
+    LOG_ALLOCATION_RESULT(*ptr);
+  }
   LOG_HOOK;
 
   return result;
@@ -569,13 +573,7 @@ DYLD_INTERPOSE(REPLACE_NAME(calloc), calloc)
 DYLD_INTERPOSE(REPLACE_NAME(realloc), realloc)
 DYLD_INTERPOSE(REPLACE_NAME(free), free)
 DYLD_INTERPOSE(REPLACE_NAME(posix_memalign), posix_memalign)
-
-// We compile for 10.12 but aligned_alloc is only available in 10.15 and up
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunguarded-availability-new"
 DYLD_INTERPOSE(REPLACE_NAME(aligned_alloc), aligned_alloc)
-#pragma clang diagnostic pop
-
 DYLD_INTERPOSE(REPLACE_NAME(valloc), valloc)
 
 #endif
@@ -594,11 +592,10 @@ static void print(char const* str) {
 
 static void print_ptr(void* ptr) {
   char buf[18];
-  int shift = 64;
+  int shift = (int) (sizeof(void*) * 8);
   buf[0] = '0';
   buf[1] = 'x';
   char* p = buf + 2;
-  print("0x");
 
   do {
     shift -= 4;
