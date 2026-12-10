@@ -4667,6 +4667,7 @@ static WCHAR* get_path_to_target(const wchar_t* wide_path) {
   if (target_path_size == 0) {
     errno = ::GetLastError();
     log_debug(os)("get_path_to_target() failed to GetFinalPathNameByHandleW: GetLastError->%ld.", errno);
+    ::CloseHandle(hFile);
     return nullptr;
   }
 
@@ -4678,12 +4679,15 @@ static WCHAR* get_path_to_target(const wchar_t* wide_path) {
   if (res != target_path_size - 1) {
     errno = ::GetLastError();
     log_debug(os)("get_path_to_target() failed to GetFinalPathNameByHandleW: GetLastError->%ld.", errno);
+    ::CloseHandle(hFile);
+    FREE_C_HEAP_ARRAY(WCHAR, path_to_target);
     return nullptr;
   }
 
   if (::CloseHandle(hFile) == 0) {
     errno = ::GetLastError();
     log_debug(os)("get_path_to_target() failed to CloseHandle: GetLastError->%ld.", errno);
+    FREE_C_HEAP_ARRAY(WCHAR, path_to_target);
     return nullptr;
   }
 
