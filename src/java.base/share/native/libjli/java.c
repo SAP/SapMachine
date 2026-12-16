@@ -996,7 +996,6 @@ jboolean ShouldPreloadLibMallocHooks(int argc, char **argv) {
             continue;
         }
 
-
         if (!IsJavaArgs()) {
             if (IsWhiteSpaceOption(arg)) {
                 i += 1;
