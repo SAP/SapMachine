@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024, 2025 SAP SE. All rights reserved.
+ * Copyright (c) 2024, 2026 SAP SE. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -77,7 +77,7 @@ static bool is_non_empty_string(char const* str) {
   return (str != nullptr) && (str[0] != '\0');
 }
 
-static uint64_t parse_timespan_part(char const* start, char const* end, char const** error) {
+static uint64_t parse_timespan_part(char const* start, char const* end, char const** error, uint64_t max) {
   char buf[32];
 
   // Strip trailing spaces.
@@ -101,15 +101,20 @@ static uint64_t parse_timespan_part(char const* start, char const* end, char con
   buf[size] = '\0';
 
   char* found_end;
+  errno = 0;
   int64_t result = (int64_t) strtoll(buf, &found_end, 10);
 
-  if ((found_end != end) && (*found_end != '\0')) {
-    *error = "Could not parse integer";
+  if (errno == ERANGE) {
+    *error = "Integer 64 bit overflow";
   } else if (result < 0) {
     *error = "negative time";
+  } else if (result > (int64_t) max) {
+    *error = "Time too large";
+  } else if (*found_end != '\0') {
+    *error = "Could not parse integer";
   }
 
-  return (uint64_t) result;
+  return *error != nullptr ? 0 : (uint64_t) result;
 }
 
 static uint64_t parse_timespan(char const* spec, char const** error = nullptr) {
@@ -118,6 +123,9 @@ static uint64_t parse_timespan(char const* spec, char const** error = nullptr) {
   char const* pos = start;
   char const* backup_error;
   uint64_t limit_in_days = 365;
+  uint64_t limit_in_hours = limit_in_days * 24;
+  uint64_t limit_in_minutes = limit_in_hours * 60;
+  uint64_t limit_in_seconds = limit_in_minutes * 60;
 
   if (error == nullptr) {
     error = &backup_error;
@@ -134,22 +142,22 @@ static uint64_t parse_timespan(char const* spec, char const** error = nullptr) {
         break;
 
       case 's':
-        result += parse_timespan_part(start, pos, error);
+        result += parse_timespan_part(start, pos, error, limit_in_seconds);
         start = pos + 1;
         break;
 
       case 'm':
-        result += 60 * parse_timespan_part(start, pos, error);
+        result += 60 * parse_timespan_part(start, pos, error, limit_in_minutes);
         start = pos + 1;
         break;
 
       case 'h':
-        result += 60 * 60 * parse_timespan_part(start, pos, error);
+        result += 60 * 60 * parse_timespan_part(start, pos, error, limit_in_hours);
         start = pos + 1;
         break;
 
       case 'd':
-        result += 24 * 60 * 60 * parse_timespan_part(start, pos, error);
+        result += 24 * 60 * 60 * parse_timespan_part(start, pos, error, limit_in_days);
         start = pos + 1;
         break;
 
@@ -167,7 +175,7 @@ static uint64_t parse_timespan(char const* spec, char const** error = nullptr) {
     *error = "time without unit";
   }
 
-  if (result / (24 * 60 * 60) > limit_in_days) {
+  if (result > limit_in_seconds) {
     *error = "time too large";
   }
 
@@ -199,6 +207,7 @@ public:
   void free(void* ptr);
   size_t allocated();
   size_t unused();
+  size_t size();
 };
 
 Allocator::Allocator(size_t allocation_size, int entries_per_chunk) :
@@ -214,6 +223,8 @@ Allocator::~Allocator() {
   for (int i = 0; i < _nr_of_chunks; ++i) {
     real_malloc_funcs->free(_chunks[i]);
   }
+
+  real_malloc_funcs->free(_chunks);
 }
 
 void* Allocator::allocate() {
@@ -236,6 +247,8 @@ void* Allocator::allocate() {
   void** new_chunks = (void**) real_malloc_funcs->realloc(_chunks, sizeof(void**) * (_nr_of_chunks + 1));
 
   if (new_chunks == nullptr) {
+    real_malloc_funcs->free(new_chunk);
+
     return nullptr;
   }
 
@@ -277,6 +290,10 @@ size_t Allocator::unused() {
 #endif
 
   return _allocation_size * _free_entries;
+}
+
+size_t Allocator::size() {
+  return _allocation_size;
 }
 
 class AddressHashSet {
@@ -568,6 +585,19 @@ static void print_needed_preload_env(outputStream* st) {
   st->print_cr("Its current value is %s", getenv(LD_PRELOAD));
 }
 
+// The different platforms split the preload env by different chars.
+#if defined(__APPLE__)
+#define is_preload_separator(x) ((x) == ':')
+#elif defined(LINUX)
+#if defined(__GLIBC__)
+#define is_preload_separator(x) (((x) == ':') || ((x) == ' '))
+#else
+#define is_preload_separator(x) (((x) == ':') || isspace((unsigned char) (x)))
+#endif
+#else
+#error "Unexpected OS"
+#endif
+
 static void remove_malloc_hooks_from_env() {
   char const* env = ::getenv(LD_PRELOAD);
 
@@ -586,18 +616,18 @@ static void remove_malloc_hooks_from_env() {
   char const* pos = base;
 
   while ((pos = strstr(pos, LIB_MALLOC_HOOKS)) != nullptr) {
-    if (pos[len] != ':') {
+    if (!is_preload_separator(pos[len])) {
       pos += 1;
 
       continue;
     }
 
-    if (pos[-1] == ':') {
+    if (is_preload_separator(pos[-1])) {
       new_env.print("%.*s%s", (int) (pos - base) - 1, base, pos + len);
     } else if (pos[-1] == '/') {
       char const* c = pos - 1;
 
-      while (c[0] != ':') {
+      while (!is_preload_separator(c[0])) {
         --c;
       }
 
@@ -614,6 +644,8 @@ static void remove_malloc_hooks_from_env() {
       stringStream ss;
       ss.print("%.*s", MAX(0, (int) (new_env.size() - 2)), new_env.base() + 1);
       ::setenv(LD_PRELOAD, ss.base(), 1);
+      // There could be another instance, so keep on filtering.
+      remove_malloc_hooks_from_env();
     }
 
     return;
@@ -748,10 +780,11 @@ private:
   static void* pvalloc_hook_rd(size_t size, void* caller_address);
   static void wait_for_rainy_day_fund();
 
-  static StatEntry* record_allocation_size(size_t to_add, int nr_of_frames, address* frames,
+  static StatEntry* record_allocation_size(uint64_t ptr_hash, size_t to_add, int nr_of_frames, address* frames,
                                            int* enable_count = nullptr);
   static void record_allocation(void* ptr, uint64_t hash, int nr_of_frames, address* frames);
-  static StatEntry* record_free(void* ptr, uint64_t hash, size_t size);
+  static bool record_free(void* ptr, uint64_t hash, size_t size, int* nr_of_frames = nullptr,
+                          address* frames = nullptr);
 
   static uint64_t ptr_hash_impl(void* ptr);
   static uint64_t ptr_hash(void* ptr);
@@ -839,6 +872,7 @@ ALWAYSINLINE int MallocStatisticImpl::capture_stack(address* frames, address rea
     sigset_t curr, old;
     sigemptyset(&curr);
     sigaddset(&curr, SIGSEGV);
+    sigaddset(&curr, SIGBUS);
     pthread_sigmask(SIG_UNBLOCK, &curr, &old);
     frame fr = os::current_frame();
 
@@ -850,7 +884,7 @@ ALWAYSINLINE int MallocStatisticImpl::capture_stack(address* frames, address rea
         break;
       }
 
-      if (fr.fp() == nullptr || fr.cb() != nullptr || fr.sender_pc() == nullptr || os::is_first_C_frame(&fr)) {
+      if (fr.fp() == nullptr || fr.cb() != nullptr || os::is_first_C_frame(&fr)) {
         break;
       }
 
@@ -861,10 +895,10 @@ ALWAYSINLINE int MallocStatisticImpl::capture_stack(address* frames, address rea
   }
 
   // We know at least the function and the caller.
-  if (nr_of_frames < 2) {
-    frames[0] = real_func;
-    frames[1] = caller;
-    nr_of_frames = MAX2(2, _max_frames);
+  if (nr_of_frames <= 2 + FRAMES_TO_SKIP) {
+    frames[FRAMES_TO_SKIP] = real_func;
+    frames[FRAMES_TO_SKIP + 1] = caller;
+    nr_of_frames = MIN2(2, _max_frames) + FRAMES_TO_SKIP;
   }
 
   if (_detailed_stats) {
@@ -966,13 +1000,14 @@ void* MallocStatisticImpl::malloc_hook(size_t size, void* caller_address) {
   uint64_t hash = ptr_hash(result);
 
   if ((result != nullptr) && should_track(hash) && !malloc_suspended()) {
+    ErrnoPreserver ep;
     address frames[MAX_FRAMES + FRAMES_TO_SKIP];
     int nr_of_frames = capture_stack(frames, (address) malloc_hook, (address) caller_address);
 
     if (_track_free) {
       record_allocation(result, hash, nr_of_frames, frames);
     } else {
-      record_allocation_size(size, nr_of_frames, frames);
+      record_allocation_size(hash, size, nr_of_frames, frames);
     }
   }
 
@@ -984,13 +1019,14 @@ void* MallocStatisticImpl::calloc_hook(size_t elems, size_t size, void* caller_a
   uint64_t hash = ptr_hash(result);
 
   if ((result != nullptr) && should_track(hash) && !malloc_suspended()) {
+    ErrnoPreserver ep;
     address frames[MAX_FRAMES + FRAMES_TO_SKIP];
     int nr_of_frames = capture_stack(frames, (address) calloc_hook, (address) caller_address);
 
     if (_track_free) {
       record_allocation(result, hash, nr_of_frames, frames);
     } else {
-      record_allocation_size(elems * size, nr_of_frames, frames);
+      record_allocation_size(hash, elems * size, nr_of_frames, frames);
     }
   }
 
@@ -1004,17 +1040,21 @@ void* MallocStatisticImpl::realloc_hook(void* ptr, size_t size, void* caller_add
   // We have to speculate the realloc does not fail, since realloc itself frees
   // the ptr potentially and another thread might get it from malloc and tries
   // to add to the alloc hash map before we could remove it here.
-  StatEntry* freed_entry = nullptr;
+  bool recorded_free = false;
+  int nr_of_frames;
+  address frames[MAX_FRAMES + FRAMES_TO_SKIP];
 
   if (_track_free && (ptr != nullptr) && should_track(old_hash)) {
-    freed_entry = record_free(ptr, old_hash, old_size);
+    ErrnoPreserver ep;
+    recorded_free = record_free(ptr, old_hash, old_size, &nr_of_frames, frames);
   }
 
   void* result = real_malloc_funcs->realloc(ptr, size);
 
-  if ((result == nullptr) && (freed_entry != nullptr) && (size > 0)) {
+  if ((result == nullptr) && recorded_free && (size > 0)) {
     // We failed, but we already removed the freed memory, so we have to re-add it.
-    record_allocation(ptr, old_hash, freed_entry->nr_of_frames(), freed_entry->frames());
+    ErrnoPreserver ep;
+    record_allocation(ptr, old_hash, nr_of_frames, frames);
 
     return nullptr;
   }
@@ -1022,8 +1062,8 @@ void* MallocStatisticImpl::realloc_hook(void* ptr, size_t size, void* caller_add
   uint64_t hash = ptr_hash(result);
 
   if ((result != nullptr) && should_track(hash) && !malloc_suspended()) {
-    address frames[MAX_FRAMES + FRAMES_TO_SKIP];
-    int nr_of_frames = capture_stack(frames, (address) realloc_hook, (address) caller_address);
+    ErrnoPreserver ep;
+    nr_of_frames = capture_stack(frames, (address) realloc_hook, (address) caller_address);
 
     if (_track_free) {
       record_allocation(result, hash, nr_of_frames, frames);
@@ -1031,7 +1071,7 @@ void* MallocStatisticImpl::realloc_hook(void* ptr, size_t size, void* caller_add
       // Track the additional allocate bytes. This is somewhat wrong, since
       // we don't know the requested size of the original allocation and
       // old_size might be greater.
-      record_allocation_size(size - old_size, nr_of_frames, frames);
+      record_allocation_size(hash, size - old_size, nr_of_frames, frames);
     }
   }
 
@@ -1043,6 +1083,7 @@ void MallocStatisticImpl::free_hook(void* ptr, void* caller_address) {
     uint64_t hash = ptr_hash(ptr);
 
     if (should_track(hash)) {
+      ErrnoPreserver ep;
       record_free(ptr, hash, real_malloc_funcs->malloc_size(ptr));
     }
   }
@@ -1052,9 +1093,15 @@ void MallocStatisticImpl::free_hook(void* ptr, void* caller_address) {
 
 int MallocStatisticImpl::posix_memalign_hook(void** ptr, size_t align, size_t size, void* caller_address) {
   int result = real_malloc_funcs->posix_memalign(ptr, align, size);
+
+  if ((result != 0) || (*ptr == nullptr)) {
+    return result;
+  }
+
   uint64_t hash = ptr_hash(*ptr);
 
-  if ((result == 0) && should_track(hash) && !malloc_suspended()) {
+  if (should_track(hash) && !malloc_suspended()) {
+    ErrnoPreserver ep;
     address frames[MAX_FRAMES + FRAMES_TO_SKIP];
     int nr_of_frames = capture_stack(frames, (address) posix_memalign_hook, (address) caller_address);
 
@@ -1063,11 +1110,11 @@ int MallocStatisticImpl::posix_memalign_hook(void** ptr, size_t align, size_t si
     } else {
       // Here we track the really allocated size, since it might be very different
       // from the requested one.
-      record_allocation_size(real_malloc_funcs->malloc_size(*ptr), nr_of_frames, frames);
+      record_allocation_size(hash, real_malloc_funcs->malloc_size(*ptr), nr_of_frames, frames);
     }
   }
 
-  return result;
+  return 0;
 }
 
 void* MallocStatisticImpl::memalign_hook(size_t align, size_t size, void* caller_address) {
@@ -1075,6 +1122,7 @@ void* MallocStatisticImpl::memalign_hook(size_t align, size_t size, void* caller
   uint64_t hash = ptr_hash(result);
 
   if ((result != nullptr) && should_track(hash) && !malloc_suspended()) {
+    ErrnoPreserver ep;
     address frames[MAX_FRAMES + FRAMES_TO_SKIP];
     int nr_of_frames = capture_stack(frames, (address) memalign_hook, (address) caller_address);
 
@@ -1083,7 +1131,7 @@ void* MallocStatisticImpl::memalign_hook(size_t align, size_t size, void* caller
     } else {
       // Here we track the really allocated size, since it might be very different
       // from the requested one.
-      record_allocation_size(real_malloc_funcs->malloc_size(result), nr_of_frames, frames);
+      record_allocation_size(hash, real_malloc_funcs->malloc_size(result), nr_of_frames, frames);
     }
   }
 
@@ -1095,6 +1143,7 @@ void* MallocStatisticImpl::aligned_alloc_hook(size_t align, size_t size, void* c
   uint64_t hash = ptr_hash(result);
 
   if ((result != nullptr) && should_track(hash) && !malloc_suspended()) {
+    ErrnoPreserver ep;
     address frames[MAX_FRAMES + FRAMES_TO_SKIP];
     int nr_of_frames = capture_stack(frames, (address) aligned_alloc_hook, (address) caller_address);
 
@@ -1103,7 +1152,7 @@ void* MallocStatisticImpl::aligned_alloc_hook(size_t align, size_t size, void* c
     } else {
       // Here we track the really allocated size, since it might be very different
       // from the requested one.
-      record_allocation_size(real_malloc_funcs->malloc_size(result), nr_of_frames, frames);
+      record_allocation_size(hash, real_malloc_funcs->malloc_size(result), nr_of_frames, frames);
     }
   }
 
@@ -1115,6 +1164,7 @@ void* MallocStatisticImpl::valloc_hook(size_t size, void* caller_address) {
   uint64_t hash = ptr_hash(result);
 
   if ((result != nullptr) && should_track(hash) && !malloc_suspended()) {
+    ErrnoPreserver ep;
     address frames[MAX_FRAMES + FRAMES_TO_SKIP];
     int nr_of_frames = capture_stack(frames, (address) valloc_hook, (address) caller_address);
 
@@ -1123,7 +1173,7 @@ void* MallocStatisticImpl::valloc_hook(size_t size, void* caller_address) {
     } else {
       // Here we track the really allocated size, since it might be very different
       // from the requested one.
-      record_allocation_size(real_malloc_funcs->malloc_size(result), nr_of_frames, frames);
+      record_allocation_size(hash, real_malloc_funcs->malloc_size(result), nr_of_frames, frames);
     }
   }
 
@@ -1135,6 +1185,7 @@ void* MallocStatisticImpl::pvalloc_hook(size_t size, void* caller_address) {
   uint64_t hash = ptr_hash(result);
 
   if ((result != nullptr) && should_track(hash) && !malloc_suspended()) {
+    ErrnoPreserver ep;
     address frames[MAX_FRAMES + FRAMES_TO_SKIP];
     int nr_of_frames = capture_stack(frames, (address) pvalloc_hook, (address) caller_address);
 
@@ -1143,7 +1194,7 @@ void* MallocStatisticImpl::pvalloc_hook(size_t size, void* caller_address) {
     } else {
       // Here we track the really allocated size, since it might be very different
       // from the requested one.
-      record_allocation_size(real_malloc_funcs->malloc_size(result), nr_of_frames, frames);
+      record_allocation_size(hash, real_malloc_funcs->malloc_size(result), nr_of_frames, frames);
     }
   }
 
@@ -1231,13 +1282,11 @@ static uint64_t hash_for_frames(int nr_of_frames, address* frames) {
   return result & (((uint64_t) UINT64_MAX) / (MAX_FRAMES + 1));
 }
 
-StatEntry*  MallocStatisticImpl::record_allocation_size(size_t to_add, int nr_of_frames, address* frames,
-                                                        int* enable_count) {
+StatEntry*  MallocStatisticImpl::record_allocation_size(uint64_t ptr_hash, size_t to_add, int nr_of_frames,
+                                                        address* frames, int* enable_count) {
   // Skip the top frame since it is always from the hooks.
   nr_of_frames = MAX2(nr_of_frames - FRAMES_TO_SKIP, 0);
   frames += FRAMES_TO_SKIP;
-
-  assert(nr_of_frames <= _max_frames, "Overflow");
 
   uint64_t hash = hash_for_frames(nr_of_frames, frames);
   int idx = hash & (NR_OF_STACK_MAPS - 1);
@@ -1254,8 +1303,13 @@ StatEntry*  MallocStatisticImpl::record_allocation_size(size_t to_add, int nr_of
     return nullptr;
   }
 
+  // Check if we got here because we called should_track() without lock protection.
+  if ((enable_count != nullptr) && ((ptr_hash & _to_track_mask) >= _to_track_limit)) {
+    return nullptr;
+  }
+
   int slot = StatEntry::scaled_hash(hash) & map._mask;
-  assert((slot >= 0) || (slot <= map._mask), "Invalid slot");
+  assert((slot >= 0) && (slot <= map._mask), "Invalid slot");
   StatEntry* to_check = map._entries[slot];
 
   // Check if we already know this stack.
@@ -1272,6 +1326,11 @@ StatEntry*  MallocStatisticImpl::record_allocation_size(size_t to_add, int nr_of
   }
 
   // Need a new entry. Fail silently if we don't get the memory.
+  if (map._alloc->size() < StatEntry::size(nr_of_frames)) {
+    // Changed the max frames concurrently, so the entry would overflow. Better bail out.
+    return nullptr;
+  }
+
   void* mem = map._alloc->allocate();
 
   if (mem != nullptr) {
@@ -1291,21 +1350,21 @@ StatEntry*  MallocStatisticImpl::record_allocation_size(size_t to_add, int nr_of
 }
 
 void MallocStatisticImpl::record_allocation(void* ptr, uint64_t hash, int nr_of_frames, address* frames) {
+  // hash could be 0 since ptr_hash checked for _track_free without
+  // lock protection. Recalculate it again.
+  if (hash == 0) {
+    hash = ptr_hash_impl(ptr);
+  }
+
   // Use the size that the malloc implementation used, since we don't store
   // the size and have to account for it later in realloc/free.
   size_t size = real_malloc_funcs->malloc_size(ptr);
   int enable_count;
 
-  StatEntry* stat_entry = record_allocation_size(size, nr_of_frames, frames, &enable_count);
+  StatEntry* stat_entry = record_allocation_size(hash, size, nr_of_frames, frames, &enable_count);
 
   if (stat_entry == nullptr) {
     return;
-  }
-
-  // hash could be 0 since ptr_hash checked for _track_free without
-  // lock protection. Recalculate it again.
-  if (hash == 0) {
-    hash = ptr_hash_impl(ptr);
   }
 
   int idx = (int) (hash & (NR_OF_ALLOC_MAPS - 1));
@@ -1391,7 +1450,8 @@ void MallocStatisticImpl::record_allocation(void* ptr, uint64_t hash, int nr_of_
   }
 }
 
-StatEntry* MallocStatisticImpl::record_free(void* ptr, uint64_t hash, size_t size) {
+bool MallocStatisticImpl::record_free(void* ptr, uint64_t hash, size_t size,
+                                      int* nr_of_frames, address* frames) {
   // hash could be 0 since ptr_hash checked for _track_free without
   // lock protection. Recalculate it again.
   if (hash == 0) {
@@ -1404,7 +1464,7 @@ StatEntry* MallocStatisticImpl::record_free(void* ptr, uint64_t hash, size_t siz
 
   // _track_free could have changed concurrently.
   if (!(_track_free && _enabled)) {
-    return nullptr;
+    return false;
   }
 
   assert(map._entries != nullptr, "Must be initialized");
@@ -1422,6 +1482,13 @@ StatEntry* MallocStatisticImpl::record_free(void* ptr, uint64_t hash, size_t siz
       map._size -= 1;
       *entry = next;
 
+      if (nr_of_frames != nullptr) {
+        int n = stat_entry->nr_of_frames();
+        assert(n <= MAX_FRAMES, "Number of frames too large");
+        memcpy(frames + FRAMES_TO_SKIP, stat_entry->frames(), n * sizeof(address));
+        *nr_of_frames = n + FRAMES_TO_SKIP;
+      }
+
       // Should not be in the table anymore.
 #ifdef ASSERT
       AllocEntry* to_check = map._entries[slot];
@@ -1438,7 +1505,7 @@ StatEntry* MallocStatisticImpl::record_free(void* ptr, uint64_t hash, size_t siz
       Locker locker2(&_stack_maps_data[idx2]._lock);
       stat_entry->remove_allocation(size);
 
-      return stat_entry;
+      return true;
     }
 
     entry = (*entry)->next_ptr();
@@ -1451,7 +1518,7 @@ StatEntry* MallocStatisticImpl::record_free(void* ptr, uint64_t hash, size_t siz
     AtomicAccess::add(&_failed_frees, (uint64_t) 1);
   }
 
-  return nullptr;
+  return false;
 }
 
 void MallocStatisticImpl::cleanup() {
@@ -1585,6 +1652,11 @@ bool MallocStatisticImpl::enable(outputStream* st, TraceSpec const& spec) {
     }
   }
 
+  // Just make sure we have access to the real_malloc_funcs for the code below.
+  if (!setup_hooks(nullptr, st)) {
+    return false;
+  }
+
   _track_free = spec._track_free;
   _detailed_stats = spec._detailed_stats;
 
@@ -1605,7 +1677,8 @@ bool MallocStatisticImpl::enable(outputStream* st, TraceSpec const& spec) {
     _to_track_limit = pow / only_nth;
     _to_track_mask = pow - 1;
 
-    st->print_cr("Tracking about every %d allocations (%d / %d).", only_nth, (int) _to_track_mask, (int) _to_track_limit);
+    st->print_cr("Tracking about every %d allocations (" UINT64_FORMAT " / " UINT64_FORMAT ").",
+                 only_nth, _to_track_mask, _to_track_limit);
   } else {
     _to_track_mask = 0;
     _to_track_limit = 1;
@@ -1629,10 +1702,6 @@ bool MallocStatisticImpl::enable(outputStream* st, TraceSpec const& spec) {
   }
 
   _max_frames = spec._stack_depth;
-
-  if (!setup_hooks(&_malloc_stat_hooks, st)) {
-    return false;
-  }
 
   // Never set _funcs to nullptr, even if we fail. It's just safer that way.
   size_t entry_size = StatEntry::size(_max_frames);
@@ -1658,20 +1727,23 @@ bool MallocStatisticImpl::enable(outputStream* st, TraceSpec const& spec) {
       return false;
     }
 
+    StatEntry** entries_mem = (StatEntry**) real_malloc_funcs->calloc(STACK_MAP_INIT_SIZE, sizeof(StatEntry*));
+
+    if (entries_mem == nullptr) {
+      st->print_raw_cr("Could not allocate the stack map!");
+      real_malloc_funcs->free(mem);
+      cleanup();
+
+      return false;
+    }
+
     StackMapData& map = _stack_maps_data[i];
     Locker locker(&map._lock);
     map._alloc = new (mem) Allocator(entry_size, 256);
     map._mask = STACK_MAP_INIT_SIZE - 1;
     map._size = 0;
     map._limit = (int) ((map._mask + 1) * MAX_STACK_MAP_LOAD);
-    map._entries = (StatEntry**) real_malloc_funcs->calloc(map._mask + 1, sizeof(StatEntry*));
-
-    if (map._entries == nullptr) {
-      st->print_raw_cr("Could not allocate the stack map!");
-      cleanup();
-
-      return false;
-    }
+    map._entries = entries_mem;
   }
 
   for (int i = 0; i < NR_OF_ALLOC_MAPS; ++i) {
@@ -1684,20 +1756,27 @@ bool MallocStatisticImpl::enable(outputStream* st, TraceSpec const& spec) {
       return false;
     }
 
+    AllocEntry** entries_mem = (AllocEntry**) real_malloc_funcs->calloc(ALLOC_MAP_INIT_SIZE, sizeof(AllocEntry*));
+
+    if (entries_mem == nullptr) {
+      st->print_raw_cr("Could not allocate the alloc map!");
+      real_malloc_funcs->free(mem);
+      cleanup();
+
+      return false;
+    }
+
     AllocMapData& map = _alloc_maps_data[i];
     Locker locker(&map._lock);
     map._alloc = new (mem) Allocator(sizeof(AllocEntry), 2048);
     map._mask = ALLOC_MAP_INIT_SIZE - 1;
     map._size = 0;
     map._limit = (int) ((map._mask  + 1) * MAX_ALLOC_MAP_LOAD);
-    map._entries = (AllocEntry**) real_malloc_funcs->calloc(map._mask  + 1, sizeof(AllocEntry*));
+    map._entries = entries_mem;
+  }
 
-    if (map._entries == nullptr) {
-      st->print_raw_cr("Could not allocate the alloc map!");
-      cleanup();
-
-      return false;
-    }
+  if (!setup_hooks(&_malloc_stat_hooks, st)) {
+    return false;
   }
 
   _enabled = true;
@@ -1934,6 +2013,11 @@ static int sort_by_size(const void* p1, const void* p2) {
     return -1;
   }
 
+  // One would assume to this never happens, but in fact it can.
+  if (e1->_entry == e2->_entry) {
+    return 0;
+  }
+
   return 1;
 }
 
@@ -1954,6 +2038,11 @@ static int sort_by_count(const void* p1, const void* p2) {
     return -1;
   }
 
+  // One would assume to this never happens, but in fact it can.
+  if (e1->_entry == e2->_entry) {
+    return 0;
+  }
+
   return 1;
 }
 
@@ -1961,7 +2050,7 @@ bool MallocStatisticImpl::dump(outputStream* msg_stream, outputStream* dump_stre
   bool used_rainy_day_fund = false;
 
   if (spec._on_error) {
-    if (_initialized) {
+    if (_initialized && _enabled) {
       // Make sure all other threads don't allocate memory anymore
       if (AtomicAccess::cmpxchg(&_rainy_day_fund_used, false, true) == true) {
         // Only can be done once.
@@ -1977,7 +2066,9 @@ bool MallocStatisticImpl::dump(outputStream* msg_stream, outputStream* dump_stre
   Locker locker(&_rainy_day_fund_lock, !used_rainy_day_fund);
 
   if (used_rainy_day_fund) {
-    setup_hooks(&_rainy_day_hooks, nullptr);
+    if (!setup_hooks(&_rainy_day_hooks, tty)) {
+      return false;
+    }
 
     // Free rainy day fund so we have some memory to use.
     real_malloc_funcs->free(_rainy_day_fund);
@@ -1999,7 +2090,7 @@ bool MallocStatisticImpl::dump(outputStream* msg_stream, outputStream* dump_stre
   // an allocation with a pointer which is already in the alloc maps.
   set_malloc_suspended(spec._hide_dump_allocs);
 
-  if (_backtrace != nullptr) {
+  if (_use_backtrace) {
     dump_stream->print_cr("Stacks were collected via %s.", _backtrace_name);
   } else {
     dump_stream->print_cr("Stacks were collected via the fallback mechanism.");
@@ -2048,6 +2139,13 @@ bool MallocStatisticImpl::dump(outputStream* msg_stream, outputStream* dump_stre
       lockedTime.start();
       expected_size = map._size;
 
+      if (expected_size == 0) {
+        entries[idx] = nullptr;
+        nr_of_entries[idx] = 0;
+        lockedTime.stop();
+        continue;
+      }
+
       entries[idx] = (StatEntryCopy*) real_malloc_funcs->malloc(sizeof(StatEntryCopy) * expected_size);
 
       if (entries[idx] != nullptr) {
@@ -2088,7 +2186,13 @@ bool MallocStatisticImpl::dump(outputStream* msg_stream, outputStream* dump_stre
 
     // See if it makes sense to trim. We have to shave of enough and don't
     // trim anyway after sorting.
-    if ((pos < expected_size - 16) && (pos < max_entries)) {
+    if (pos == 0) {
+      real_malloc_funcs->free(entries[idx]);
+      entries[idx] = nullptr;
+      nr_of_entries[idx] = 0;
+      total_entries += expected_size;
+      continue;
+    } else if ((pos < expected_size - 16) && (pos < max_entries)) {
       void* result = real_malloc_funcs->realloc(entries[idx], pos * sizeof(StatEntryCopy));
 
       if (result != nullptr) {
@@ -2260,7 +2364,7 @@ bool MallocStatisticImpl::dump(outputStream* msg_stream, outputStream* dump_stre
       msg_stream->cr();
       msg_stream->print_raw_cr("Statistic for filter cache:");
       msg_stream->print("Allocated memory: ");
-      print_mem(dump_stream, filter_cache.allocated(), 0);
+      print_mem(msg_stream, filter_cache.allocated(), 0);
       msg_stream->cr();
       msg_stream->print_cr("Load factor     : %.3f",  filter_cache.load());
     }
@@ -2274,7 +2378,7 @@ bool MallocStatisticImpl::dump(outputStream* msg_stream, outputStream* dump_stre
   set_malloc_suspended(false);
 
   if (used_rainy_day_fund) {
-    setup_hooks(&_malloc_stat_hooks, nullptr);
+    setup_hooks(&_malloc_stat_hooks, tty);
   }
 
   return true;
@@ -2318,7 +2422,7 @@ static void dump_from_flags(bool on_error) {
         size_t first = pid_tag - file;
         char buf[32768];
         jio_snprintf(buf, sizeof(buf), "%.*s%zu%s",
-                    first, file, os::current_process_id(), pid_tag + 4);
+                    (int) first, file, (size_t) os::current_process_id(), pid_tag + 4);
         fileStream fs(buf, "a");
         mallocStatImpl::MallocStatisticImpl::dump(&fs, &fs, spec);
       } else {
@@ -2495,7 +2599,7 @@ bool MallocStatistic::dump(outputStream* st, DumpSpec const& spec) {
       ::close(fd);
     }
 
-    return fd;
+    return result;
   }
 
   return mallocStatImpl::MallocStatisticImpl::dump(st, st, spec);
@@ -2516,10 +2620,10 @@ void MallocStatistic::shutdown() {
 
 MallocTraceEnableDCmd::MallocTraceEnableDCmd(outputStream* output, bool heap) :
   DCmdWithParser(output, heap),
-  _stack_depth("-stack-depth", "The maximum stack depth to track", "INT", false, "12"),
+  _stack_depth("-stack-depth", "The maximum stack depth to track (2 - 31)", "INT", false, "12"),
   _use_backtrace("-use-backtrace", "If true we try to use the backtrace() method to sample " \
                  "the stack traces.", "BOOLEAN", false, "false"),
-  _only_nth("-only-nth", "If > 1 we only track about every n'th allocation. Note that we round " \
+  _only_nth("-only-nth", "If > 1 we only track about every n'th allocation (0 - 1000). Note that we round " \
             "the given number to the closest power of 2.", "INT", false, "1"),
   _force("-force", "If the trace is already enabled, we disable it first.", "BOOLEAN", false, "false"),
   _track_free("-track-free", "If true we also track frees, so we know the live memory consumption " \
@@ -2538,6 +2642,16 @@ MallocTraceEnableDCmd::MallocTraceEnableDCmd(outputStream* output, bool heap) :
 void MallocTraceEnableDCmd::execute(DCmdSource source, TRAPS) {
   // Need to switch to native or the long operations block GCs.
   ThreadToNativeFromVM ttn(THREAD);
+
+  if ((_stack_depth.value() < 2) || (_stack_depth.value() > 31)) {
+    output()->print_cr("-stack-depth must be between 2 and 31, but is " JLONG_FORMAT, _stack_depth.value());
+    return;
+  }
+
+  if ((_only_nth.value() < 0) || (_only_nth.value() > 1000)) {
+    output()->print_cr("-only-nth must be between 0 and 1000, but is " JLONG_FORMAT, _only_nth.value());
+    return;
+  }
 
   TraceSpec spec;
   spec._stack_depth = (int) _stack_depth.value();
@@ -2593,6 +2707,11 @@ MallocTraceDumpDCmd::MallocTraceDumpDCmd(outputStream* output, bool heap) :
 void MallocTraceDumpDCmd::execute(DCmdSource source, TRAPS) {
   // Need to switch to native or the long operations block GCs.
   ThreadToNativeFromVM ttn(THREAD);
+
+  if ((_dump_percentage.value() < 0) || (_dump_percentage.value() > 100)) {
+    output()->print_cr("-percentage must be between 0 and 100, but is " JLONG_FORMAT, _dump_percentage.value());
+    return;
+  }
 
   DumpSpec spec;
   spec._dump_file = _dump_file.value();

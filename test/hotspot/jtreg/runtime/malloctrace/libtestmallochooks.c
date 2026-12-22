@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024 SAP SE. All rights reserved.
+ * Copyright (c) 2024, 2026 SAP SE. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -125,11 +125,9 @@ static void do_alloc_with_stack_impl(int size, int type) {
             mem = memalign(128, size);
             break;
 #endif
-#if !defined(__APPLE__)
         case 5:
             mem = aligned_alloc(128, size);
             break;
-#endif
 #if defined(__GLIBC__) || defined(__APPLE__)
         case 6:
             mem = valloc(size);
@@ -213,10 +211,9 @@ Java_MallocHooksTest_doRandomMemOps(JNIEnv *env, jclass cls, jint nrOfOps, jint 
                 TRACK(MEMALIGN, roots[idx] == NULL ? 0 : funcs->malloc_size(roots[idx]));
 #endif
             } else if (what < 28) {
-#if !defined(__APPLE__)
-                roots[idx] = aligned_alloc(64, malloc_size + 1);
+                // The C11 standard expects the size to be a multiple of the alignment.
+                roots[idx] = aligned_alloc(64, (malloc_size + 64) & ~63);
                 TRACK(ALIGNED_ALLOC, roots[idx] == NULL ? 0 : funcs->malloc_size(roots[idx]));
-#endif
             } else if (what < 30) {
 #if defined(__GLIBC__) || defined(__APPLE__)
                 roots[idx] = valloc(malloc_size + 1);

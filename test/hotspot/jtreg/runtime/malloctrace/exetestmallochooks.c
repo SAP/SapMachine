@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024 SAP SE. All rights reserved.
+ * Copyright (c) 2024, 2026 SAP SE. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -198,16 +198,17 @@ static void test_no_recursive_calls() {
     funcs->posix_memalign(&ptr, 1024, 0);
     funcs->posix_memalign(&ptr, 1024, 12);
 
-    // MacOSX has no memalign and aligned_alloc.
+    // MacOSX has no memalign.
 #if !defined(__APPLE__)
     write_string("Testing memalign\n");
     funcs->memalign(1024, 0);
     funcs->memalign(1024, 12);
+#endif
 
     write_string("Testing aligned_alloc\n");
     funcs->aligned_alloc(1024, 0);
-    funcs->aligned_alloc(1024, 12);
-#endif
+    funcs->aligned_alloc(32, 32);
+    funcs->aligned_alloc(1024, 2048);
 
     // Musl has no valloc function.
 #if defined(__GLIBC__) || defined(__APPLE__)
