@@ -339,6 +339,10 @@ class StubGenerator: public StubCodeGenerator {
   // Single and multi-block ghash operations
   address generate_ghash_processBlocks();
 
+  // SHA3 stubs
+  void generate_sha3_stubs();
+  address generate_sha3_implCompress(bool multiBlock, const char *name);
+
   address base64_shuffle_addr();
   address base64_avx2_shuffle_addr();
   address base64_avx2_input_mask_addr();

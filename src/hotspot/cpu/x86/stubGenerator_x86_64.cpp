@@ -7724,6 +7724,8 @@ void StubGenerator::generate_all() {
     StubRoutines::_base64_decodeBlock = generate_base64_decodeBlock();
   }
 
+  generate_sha3_stubs();
+
   BarrierSetNMethod* bs_nm = BarrierSet::barrier_set()->barrier_set_nmethod();
   if (bs_nm != NULL) {
     StubRoutines::x86::_method_entry_barrier = generate_method_entry_barrier();
