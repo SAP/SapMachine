@@ -108,6 +108,7 @@ class JfrSetStorage : public AnyObj {
 
   void clear() {
     memset(_table, 0, _table_size * sizeof(K));
+    _elements = 0;
   }
 };
 
