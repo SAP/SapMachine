@@ -219,11 +219,8 @@ public final class SunEC extends Provider {
         boolean firstCurve = true;
         StringBuilder names = new StringBuilder();
 
-        for (NamedCurve namedCurve :
-            List.of(
-                CurveDB.lookup("secp256r1"),
-                CurveDB.lookup("secp384r1"),
-                CurveDB.lookup("secp521r1"))) {
+        for (NamedCurve namedCurve : List.of(
+                CurveDB.P_256, CurveDB.P_384, CurveDB.P_521)) {
             if (!firstCurve) {
                 names.append("|");
             } else {
